@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="WPF.Experiment.Generator.Atrribute/WPF.Experiment.Generator.Attributes.csproj" />
+  <Project Path="WPF.Experiment.Generator/WPF.Experiment.Generator.csproj" />
+  <Project Path="WPF.Experiment.net48Demo/WPF.Experiment.net48Demo.csproj" />
+  <Project Path="WPF.Experiment/WPF.Experiment.csproj" />
+</Solution>
