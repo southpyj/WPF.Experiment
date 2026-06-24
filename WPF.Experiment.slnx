@@ -1,6 +1,8 @@
 <Solution>
+  <Project Path="LMIProfileCloudMock/LMIProfileCloudMock.csproj" Id="a1899008-1837-4b54-9c66-70bcdd42c740" />
   <Project Path="WPF.Experiment.Generator.Atrribute/WPF.Experiment.Generator.Attributes.csproj" />
   <Project Path="WPF.Experiment.Generator/WPF.Experiment.Generator.csproj" />
   <Project Path="WPF.Experiment.net48Demo/WPF.Experiment.net48Demo.csproj" />
+  <Project Path="WPF.Experiment.net8Demo/WPF.Experiment.net8Demo.csproj" Id="e94bf924-e932-4f63-b53f-f2b83c2dd84a" />
   <Project Path="WPF.Experiment/WPF.Experiment.csproj" />
 </Solution>

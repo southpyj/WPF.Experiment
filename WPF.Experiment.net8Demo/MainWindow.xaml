@@ -1,0 +1,89 @@
+<ui:FluentWindow x:Class="WPF.Experiment.net8Demo.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:local="clr-namespace:WPF.Experiment.net8Demo"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:hel="http://helix-toolkit.org/wpf/SharpDX"
+                 d:DataContext="{d:DesignInstance Type=local:MainViewModel}"
+                 mc:Ignorable="d"
+                 Title="ILMI 点云实时显示"
+                 Height="720"
+                 Width="1280">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Vertical">
+                <TextBlock FontSize="22"
+                           FontWeight="SemiBold"
+                           Text="ILMIProfileService 实时点云" />
+                <TextBlock Margin="0,6,0,0"
+                           Foreground="#FFBFC7D5"
+                           Text="{Binding StatusText}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1"
+                        Margin="12,0,0,0"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center">
+                <ui:Button Margin="0,0,8,0"
+                           Padding="14,8"
+                           Command="{Binding ToggleDisplayModeCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Margin="0,0,6,0" Symbol="Cube24" />
+                        <TextBlock Text="{Binding DisplayModeButtonText}" />
+                    </StackPanel>
+                </ui:Button>
+
+                <ui:Button Padding="14,8"
+                           Command="{Binding ExitCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Margin="0,0,6,0" Symbol="Dismiss24" />
+                        <TextBlock Text="退出" />
+                    </StackPanel>
+                </ui:Button>
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1"
+                CornerRadius="12"
+                BorderBrush="#FF2B3245"
+                BorderThickness="1"
+                Background="#FF0F172A">
+                <hel:Viewport3DX x:Name="PointCloudViewport"
+                              Background="#FF020617"
+                              Camera="{Binding Camera}"
+                              EffectsManager="{Binding EffectsManager}"
+                              PreviewMouseLeftButtonDown="PointCloudViewport_OnPreviewMouseLeftButtonDown"
+                              PreviewMouseMove="PointCloudViewport_OnPreviewMouseMove"
+                              PreviewMouseLeftButtonUp="PointCloudViewport_OnPreviewMouseLeftButtonUp"
+                              MouseLeave="PointCloudViewport_OnMouseLeave"
+                              ShowCoordinateSystem="True"
+                              ShowFrameRate="True"
+                              ShowViewCube="False">
+                <hel:DirectionalLight3D Color="White" Direction="-1,-1,-1" />
+                <hel:AmbientLight3D Color="#FF404040" />
+
+                <hel:PointGeometryModel3D Color="{Binding PointColor}"
+                                          FixedSize="True"
+                                          Geometry="{Binding PointCloudGeometry}"
+                                          Size="{Binding PointSize}"
+                                          Visibility="{Binding PointCloudVisibility}" />
+
+                <hel:MeshGeometryModel3D Geometry="{Binding CylinderSurfaceGeometry}"
+                                         Material="{Binding SurfaceMaterial}"
+                                         Visibility="{Binding SurfaceVisibility}" />
+            </hel:Viewport3DX>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "LMIProfileCloudMock": {
+      "commandName": "Project"
+    },
+    "Container (Dockerfile)": {
+      "commandName": "Docker"
+    }
+  }
+}
