@@ -64,25 +64,32 @@
                               Background="#FF020617"
                               Camera="{Binding Camera}"
                               EffectsManager="{Binding EffectsManager}"
-                              PreviewMouseLeftButtonDown="PointCloudViewport_OnPreviewMouseLeftButtonDown"
-                              PreviewMouseMove="PointCloudViewport_OnPreviewMouseMove"
-                              PreviewMouseLeftButtonUp="PointCloudViewport_OnPreviewMouseLeftButtonUp"
-                              MouseLeave="PointCloudViewport_OnMouseLeave"
+                              IsPanEnabled="True"
+                              IsCoordinateSystemMoverEnabled="True"
                               ShowCoordinateSystem="True"
+                              IsRotationEnabled="True"
+                              IsMoveEnabled="True"
+                              IsViewCubeMoverEnabled="True"
+                              IsZoomEnabled="True"
+                              AllowDrop="False"
                               ShowFrameRate="True"
                               ShowViewCube="False">
                 <hel:DirectionalLight3D Color="White" Direction="-1,-1,-1" />
                 <hel:AmbientLight3D Color="#FF404040" />
 
-                <hel:PointGeometryModel3D Color="{Binding PointColor}"
-                                          FixedSize="True"
-                                          Geometry="{Binding PointCloudGeometry}"
-                                          Size="{Binding PointSize}"
-                                          Visibility="{Binding PointCloudVisibility}" />
+                <hel:PointGeometryModel3D 
+                    Color="{Binding PointColor}"
+                    FixedSize="True"
+                    IsHitTestVisible="False"
+                    Geometry="{Binding PointCloudGeometry}"
+                    Size="{Binding PointSize}"
+                    Visibility="{Binding PointCloudVisibility}" />
 
-                <hel:MeshGeometryModel3D Geometry="{Binding CylinderSurfaceGeometry}"
-                                         Material="{Binding SurfaceMaterial}"
-                                         Visibility="{Binding SurfaceVisibility}" />
+                <hel:MeshGeometryModel3D
+                    IsHitTestVisible="False"
+                    Geometry="{Binding CylinderSurfaceGeometry}"
+                    Material="{Binding SurfaceMaterial}"
+                    Visibility="{Binding SurfaceVisibility}" />
             </hel:Viewport3DX>
         </Border>
     </Grid>

@@ -12,7 +12,8 @@ namespace WPF.Experiment.net48Demo
     {
         protected override void OnLoadCompleted(NavigationEventArgs e)
         {
-            string s = LanguageKeys.Cancel;
+            _ = LanguageKeys.Cancel;
+            base.OnLoadCompleted(e);
         }
     }
 

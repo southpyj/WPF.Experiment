@@ -1,0 +1,104 @@
+﻿<ui:FluentWindow x:Class="WPF.Experiment.net48Demo.ImageViewerWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:local="clr-namespace:WPF.Experiment.net48Demo"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 mc:Ignorable="d"
+                 Title="{Binding WindowTitle}"
+                 Height="720"
+                 Width="960"
+                 MinHeight="480"
+                 MinWidth="640"
+                 WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Vertical">
+                <TextBlock FontSize="24"
+                           FontWeight="SemiBold"
+                           Text="图片查看器" />
+                <TextBlock Margin="0,6,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="{Binding SelectedImageInfo}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center">
+                <ui:Button Margin="0,0,8,0"
+                           Command="{Binding OpenImageCommand}"
+                           Content="选择图片" />
+                <ui:Button Margin="0,0,8,0"
+                           Command="{Binding ZoomOutCommand}"
+                           Content="缩小" />
+                <ui:Button Margin="0,0,8,0"
+                           Command="{Binding ResetZoomCommand}"
+                           Content="{Binding ZoomPercentText}" />
+                <ui:Button Command="{Binding ZoomInCommand}"
+                           Content="放大" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1"
+                x:Name="ViewerBorder"
+                CornerRadius="12"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                MouseLeftButtonDown="OnViewerMouseLeftButtonDown"
+                MouseLeftButtonUp="OnViewerMouseLeftButtonUp"
+                MouseMove="OnViewerMouseMove"
+                MouseLeave="OnViewerMouseLeave"
+                PreviewMouseWheel="OnViewerPreviewMouseWheel">
+            <Grid>
+                <ScrollViewer x:Name="ImageScrollViewer"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              CanContentScroll="False">
+                    <Image Source="{Binding ImageSource}"
+                           Stretch="None"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           SnapsToDevicePixels="True"
+                           Visibility="{Binding ImageVisibility}">
+                        <Image.LayoutTransform>
+                            <ScaleTransform ScaleX="{Binding ImageScale}"
+                                            ScaleY="{Binding ImageScale}" />
+                        </Image.LayoutTransform>
+                    </Image>
+                </ScrollViewer>
+
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding PlaceholderVisibility}">
+                    <TextBlock HorizontalAlignment="Center"
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               Text="还没有打开图片" />
+                    <TextBlock Margin="0,8,0,0"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="点击右上角“选择图片”开始浏览。" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <TextBlock Grid.Row="2"
+                   Margin="4,12,4,0"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                   Text="{Binding StatusText}"
+                   TextWrapping="Wrap" />
+    </Grid>
+</ui:FluentWindow>

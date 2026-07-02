@@ -46,11 +46,11 @@ namespace WPF.Experiment.net8Demo
             SurfaceMaterial = CreateSurfaceMaterial();
             Camera = new PerspectiveCamera
             {
-                Position = new Point3D(0.18, 0.32, 0.18),
-                LookDirection = new Vector3D(-0.18, -0.24, -0.12),
+                Position = new Point3D(500, 500, 500),
+                LookDirection = new Vector3D(-500, -500, -500),
                 UpDirection = new Vector3D(0, 0, 1),
-                NearPlaneDistance = 0.001,
-                FarPlaneDistance = 100
+                NearPlaneDistance = 0.1,
+                FarPlaneDistance = 10000
             };
 
             _lmiProfileService.OnProfileCloudDataReceived += OnProfileCloudDataReceived;

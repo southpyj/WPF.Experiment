@@ -9,8 +9,13 @@
 	<LangVersion>latest</LangVersion>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+  </ItemGroup>
+
     <ItemGroup>
-		<Page Remove="Resources\Lang.zh-cn.xaml" />
+    	<Page Remove="Resources\Lang.zh-cn.xaml" />
         <AdditionalFiles Include="Resources\Lang.zh-cn.xaml" />
     </ItemGroup>
 
