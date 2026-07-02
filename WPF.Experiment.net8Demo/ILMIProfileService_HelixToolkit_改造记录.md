@@ -2,6 +2,595 @@
 
 本文档按时间顺序记录本次 `WPF.Experiment.net8Demo` 改造过程中每一步做了什么、关键代码在哪里、过程中遇到的问题或你提出的新需求、原因分析，以及最终的解决方式。
 
+> **回溯说明**
+>
+> 1. 本文档下面新增的“具体关键代码内容”，均来自**当前仓库里仍然存在的最终代码**，可以逐字给出。  
+> 2. 对于已经被后续修改覆盖掉的**中间版本代码**，我只能根据当时的变更轨迹说明“当时大致改了什么、为什么改”，**无法保证逐字恢复历史代码**，因为这些中间版本没有单独保存。
+
+## 0. 当前可回溯的具体关键代码内容
+
+这一节专门补充“不是只有文件名和方法名，而是具体代码内容”。
+
+### 0.1 `MainViewModel`：默认接入 `ILMIProfileService`、实时帧队列、显示模式
+
+文件：`WPF.Experiment.net8Demo\MainViewModel.cs`
+
+```csharp
+public MainViewModel()
+    : this(new LMIProfileServiceMock(
+        shape: new ConeShape(baseRadius: 0.07, tipRadius: 0.012, height: 0.1, sensorCount: 4),
+        intervalMs: 30,
+        speed: 0.02))
+{
+}
+
+public MainViewModel(ILMIProfileService lmiProfileService)
+{
+    _lmiProfileService = lmiProfileService;
+    EffectsManager = new DefaultEffectsManager();
+    PointCloudGeometry = CreatePointGeometry(Array.Empty<ProfileCloudPoint>(), 0d);
+    CylinderSurfaceGeometry = CreateSurfaceGeometry(Array.Empty<IReadOnlyList<ProfileCloudPoint>>(), 0d);
+    SurfaceMaterial = CreateSurfaceMaterial();
+    Camera = new PerspectiveCamera
+    {
+        Position = new Point3D(0.18, 0.32, 0.18),
+        LookDirection = new Vector3D(-0.18, -0.24, -0.12),
+        UpDirection = new Vector3D(0, 0, 1),
+        NearPlaneDistance = 0.001,
+        FarPlaneDistance = 100
+    };
+
+    _lmiProfileService.OnProfileCloudDataReceived += OnProfileCloudDataReceived;
+    ServiceStatus = "已接入 ILMIProfileService，等待锥体合并点云...";
+}
+```
+
+这段代码体现了几个最终设计点：
+
+1. **默认 shape 已经是锥体**
+2. **ViewModel 直接接入 `ILMIProfileService`**
+3. **点云几何与曲面几何同时初始化**
+4. **相机状态也由 ViewModel 管理**
+
+---
+
+### 0.2 `MainViewModel`：收到实时帧后，进入 UI 队列消费
+
+```csharp
+private void OnProfileCloudDataReceived(object? sender, List<ProfileCloudPoint> profileSlice)
+{
+    if (_disposed)
+    {
+        return;
+    }
+
+    var sampledSlice = Downsample(profileSlice);
+
+    lock (_syncRoot)
+    {
+        _pendingSlices.Enqueue(sampledSlice);
+    }
+
+    if (Interlocked.Exchange(ref _uiRefreshScheduled, 1) == 0)
+    {
+        _ = Application.Current.Dispatcher.BeginInvoke(DrainPendingSlice);
+    }
+}
+
+private void DrainPendingSlice()
+{
+    while (true)
+    {
+        IReadOnlyList<ProfileCloudPoint>? nextSlice;
+
+        lock (_syncRoot)
+        {
+            nextSlice = _pendingSlices.Count > 0 ? _pendingSlices.Dequeue() : null;
+        }
+
+        if (nextSlice is null)
+        {
+            break;
+        }
+
+        AppendSlice(nextSlice);
+    }
+
+    Interlocked.Exchange(ref _uiRefreshScheduled, 0);
+
+    lock (_syncRoot)
+    {
+        if (_pendingSlices.Count > 0 && Interlocked.Exchange(ref _uiRefreshScheduled, 1) == 0)
+        {
+            _ = Application.Current.Dispatcher.BeginInvoke(DrainPendingSlice);
+        }
+    }
+}
+```
+
+这部分就是后来为了解决“有效帧容易被覆盖”的问题而留下来的最终实现。
+
+---
+
+### 0.3 `MainViewModel`：帧累积、居中显示、点云/曲面同步重建
+
+```csharp
+private void AppendSlice(IReadOnlyList<ProfileCloudPoint> slice)
+{
+    if (slice.Count <= 0)
+    {
+        ServiceStatus = _sliceBuffer.Count > 0
+            ? "当前帧无有效点云，保留最近锥体轮廓"
+            : "当前帧无有效点云，等待下一帧";
+        return;
+    }
+
+    _sliceBuffer.Enqueue(slice);
+    while (_sliceBuffer.Count > MaxSliceCount)
+    {
+        _sliceBuffer.Dequeue();
+    }
+
+    var slices = _sliceBuffer.ToArray();
+    var mergedPoints = slices.SelectMany(static points => points).ToArray();
+    var displayCenterY = GetDisplayCenterY(mergedPoints);
+
+    PointCloudGeometry = CreatePointGeometry(mergedPoints, displayCenterY);
+    CylinderSurfaceGeometry = CreateSurfaceGeometry(slices, displayCenterY);
+    SliceCount = slices.Length;
+    PointCount = mergedPoints.Length;
+    CurrentProfileY = slice[^1].Y;
+    ServiceStatus = IsSurfaceMode
+        ? "ILMIProfileService 正在推送空心锥体曲面"
+        : "ILMIProfileService 正在推送锥体合并点云";
+}
+```
+
+这里同时解决了几个需求：
+
+1. 帧缓冲
+2. 点云显示
+3. 曲面显示
+4. 保持图形在视场中心（`displayCenterY`）
+
+---
+
+### 0.4 `MainViewModel`：点云几何构建
+
+```csharp
+private static PointGeometry3D CreatePointGeometry(IEnumerable<ProfileCloudPoint> points, double displayCenterY)
+{
+    var positions = new Vector3Collection();
+
+    foreach (var point in points)
+    {
+        positions.Add(new Vector3((float)point.X, (float)(point.Y - displayCenterY), (float)point.Z));
+    }
+
+    return new PointGeometry3D
+    {
+        Positions = positions,
+        IsDynamic = true,
+        PreDefinedVertexCount = Math.Max(positions.Count, 4096)
+    };
+}
+```
+
+重点不是 `PointGeometry3D` 本身，而是这一句：
+
+```csharp
+(float)(point.Y - displayCenterY)
+```
+
+就是它让模型**采集继续推进时仍保持居中显示**。
+
+---
+
+### 0.5 `MainViewModel`：将环形帧拼接为空心曲面
+
+```csharp
+private static HelixToolkit.SharpDX.MeshGeometry3D CreateSurfaceGeometry(IReadOnlyList<IReadOnlyList<ProfileCloudPoint>> slices, double displayCenterY)
+{
+    var mesh = new HelixToolkit.SharpDX.MeshGeometry3D
+    {
+        Positions = new Vector3Collection(),
+        Normals = new Vector3Collection(),
+        TriangleIndices = new IntCollection(),
+        IsDynamic = true
+    };
+
+    if (slices.Count < 2)
+    {
+        mesh.PreDefinedVertexCount = 4096;
+        mesh.PreDefinedIndexCount = 8192;
+        return mesh;
+    }
+
+    var ringPointCount = slices[0].Count;
+    if (ringPointCount < 3 || slices.Any(slice => slice.Count != ringPointCount))
+    {
+        mesh.PreDefinedVertexCount = 4096;
+        mesh.PreDefinedIndexCount = 8192;
+        return mesh;
+    }
+
+    var positions = new Vector3Collection(slices.Count * ringPointCount);
+    var normals = new Vector3Collection(slices.Count * ringPointCount);
+    var indices = new IntCollection((slices.Count - 1) * ringPointCount * 6);
+
+    foreach (var slice in slices)
+    {
+        foreach (var point in slice)
+        {
+            var radial = new Vector3((float)point.X, 0f, (float)point.Z);
+            if (radial.LengthSquared() < 1e-8f)
+            {
+                radial = Vector3.UnitX;
+            }
+            else
+            {
+                radial = Vector3.Normalize(radial);
+            }
+
+            positions.Add(new Vector3((float)point.X, (float)(point.Y - displayCenterY), (float)point.Z));
+            normals.Add(radial);
+        }
+    }
+
+    for (var sliceIndex = 0; sliceIndex < slices.Count - 1; sliceIndex++)
+    {
+        var currentBase = sliceIndex * ringPointCount;
+        var nextBase = (sliceIndex + 1) * ringPointCount;
+
+        for (var pointIndex = 0; pointIndex < ringPointCount; pointIndex++)
+        {
+            var nextPointIndex = (pointIndex + 1) % ringPointCount;
+
+            var i0 = currentBase + pointIndex;
+            var i1 = nextBase + pointIndex;
+            var i2 = nextBase + nextPointIndex;
+            var i3 = currentBase + nextPointIndex;
+
+            indices.Add(i0);
+            indices.Add(i1);
+            indices.Add(i2);
+
+            indices.Add(i0);
+            indices.Add(i2);
+            indices.Add(i3);
+        }
+    }
+
+    mesh.Positions = positions;
+    mesh.Normals = normals;
+    mesh.TriangleIndices = indices;
+    mesh.PreDefinedVertexCount = Math.Max(positions.Count, 4096);
+    mesh.PreDefinedIndexCount = Math.Max(indices.Count, 8192);
+    return mesh;
+}
+```
+
+这就是“空心曲面”模式的核心实现。  
+它不是建模一个封闭实体，而是把**相邻两帧圆周**拼成侧壁三角面，所以显示出来的是**空心锥体/圆柱侧壁**。
+
+---
+
+### 0.6 `MainViewModel`：保持模型始终处于视场中心
+
+```csharp
+private static double GetDisplayCenterY(IReadOnlyList<ProfileCloudPoint> points)
+{
+    if (points.Count == 0)
+    {
+        return 0d;
+    }
+
+    var minY = points[0].Y;
+    var maxY = points[0].Y;
+
+    for (var index = 1; index < points.Count; index++)
+    {
+        var y = points[index].Y;
+        if (y < minY)
+        {
+            minY = y;
+        }
+
+        if (y > maxY)
+        {
+            maxY = y;
+        }
+    }
+
+    return (minY + maxY) * 0.5d;
+}
+```
+
+这是后来为解决“模型一直往上跑”加入的关键代码。
+
+---
+
+### 0.7 `MainViewModel`：显示模式切换
+
+```csharp
+[RelayCommand]
+private void ToggleDisplayMode()
+{
+    IsSurfaceMode = !IsSurfaceMode;
+    ServiceStatus = IsSurfaceMode
+        ? "当前显示：空心圆柱曲面"
+        : "当前显示：合并点云";
+}
+```
+
+这里有一个历史遗留点：  
+当前默认 shape 已经换成锥体，但这条文案里仍写的是“空心圆柱曲面”，如果你要，我可以下一步把它改成更准确的“空心锥体曲面 / 空心曲面”。
+
+---
+
+### 0.8 `MainWindow.xaml`：视口、按钮、点云/曲面双模型绑定
+
+文件：`WPF.Experiment.net8Demo\MainWindow.xaml`
+
+```xml
+<StackPanel Grid.Column="1"
+            Margin="12,0,0,0"
+            Orientation="Horizontal"
+            VerticalAlignment="Center">
+    <ui:Button Margin="0,0,8,0"
+               Padding="14,8"
+               Command="{Binding ToggleDisplayModeCommand}">
+        <StackPanel Orientation="Horizontal">
+            <ui:SymbolIcon Margin="0,0,6,0" Symbol="Cube24" />
+            <TextBlock Text="{Binding DisplayModeButtonText}" />
+        </StackPanel>
+    </ui:Button>
+
+    <ui:Button Padding="14,8"
+               Command="{Binding ExitCommand}">
+        <StackPanel Orientation="Horizontal">
+            <ui:SymbolIcon Margin="0,0,6,0" Symbol="Dismiss24" />
+            <TextBlock Text="退出" />
+        </StackPanel>
+    </ui:Button>
+</StackPanel>
+```
+
+```xml
+<hel:Viewport3DX x:Name="PointCloudViewport"
+                 Background="#FF020617"
+                 Camera="{Binding Camera}"
+                 EffectsManager="{Binding EffectsManager}"
+                 PreviewMouseLeftButtonDown="PointCloudViewport_OnPreviewMouseLeftButtonDown"
+                 PreviewMouseMove="PointCloudViewport_OnPreviewMouseMove"
+                 PreviewMouseLeftButtonUp="PointCloudViewport_OnPreviewMouseLeftButtonUp"
+                 MouseLeave="PointCloudViewport_OnMouseLeave"
+                 ShowCoordinateSystem="True"
+                 ShowFrameRate="True"
+                 ShowViewCube="False">
+    <hel:DirectionalLight3D Color="White" Direction="-1,-1,-1" />
+    <hel:AmbientLight3D Color="#FF404040" />
+
+    <hel:PointGeometryModel3D Color="{Binding PointColor}"
+                              FixedSize="True"
+                              Geometry="{Binding PointCloudGeometry}"
+                              Size="{Binding PointSize}"
+                              Visibility="{Binding PointCloudVisibility}" />
+
+    <hel:MeshGeometryModel3D Geometry="{Binding CylinderSurfaceGeometry}"
+                             Material="{Binding SurfaceMaterial}"
+                             Visibility="{Binding SurfaceVisibility}" />
+</hel:Viewport3DX>
+```
+
+这里体现的是：
+
+1. 上方按钮切换显示模式
+2. 视图立方体已关闭
+3. 点云和曲面都挂在同一个 `Viewport3DX` 下
+4. 通过 `Visibility` 在 MVVM 中切换
+
+---
+
+### 0.9 `MainWindow.xaml.cs`：鼠标左键自由旋转（最终 trackball 版）
+
+```csharp
+private void PointCloudViewport_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+{
+    if (DataContext is not MainViewModel { Camera: { } camera })
+    {
+        return;
+    }
+
+    _rotationTarget = camera.Position + camera.LookDirection;
+    _lastMousePosition = e.GetPosition(PointCloudViewport);
+    _isRotating = true;
+    PointCloudViewport.CaptureMouse();
+    Mouse.OverrideCursor = Cursors.SizeAll;
+    e.Handled = true;
+}
+
+private void PointCloudViewport_OnPreviewMouseMove(object sender, MouseEventArgs e)
+{
+    if (!_isRotating || e.LeftButton != MouseButtonState.Pressed || DataContext is not MainViewModel { Camera: PerspectiveCamera camera })
+    {
+        return;
+    }
+
+    var currentPosition = e.GetPosition(PointCloudViewport);
+    var delta = currentPosition - _lastMousePosition;
+    _lastMousePosition = currentPosition;
+
+    RotateCamera(camera, delta);
+    e.Handled = true;
+}
+```
+
+```csharp
+private void RotateCamera(PerspectiveCamera camera, Vector delta)
+{
+    var offset = camera.Position - _rotationTarget;
+    if (offset.LengthSquared <= double.Epsilon)
+    {
+        return;
+    }
+
+    var up = camera.UpDirection;
+    if (up.LengthSquared <= double.Epsilon)
+    {
+        up = new Vector3D(0, 0, 1);
+    }
+    up.Normalize();
+
+    var viewDirection = camera.LookDirection;
+    if (viewDirection.LengthSquared <= double.Epsilon)
+    {
+        viewDirection = _rotationTarget - camera.Position;
+    }
+    viewDirection.Normalize();
+
+    var right = Vector3D.CrossProduct(viewDirection, up);
+    if (right.LengthSquared <= double.Epsilon)
+    {
+        right = Vector3D.CrossProduct(viewDirection, new Vector3D(0, 1, 0));
+        if (right.LengthSquared <= double.Epsilon)
+        {
+            right = Vector3D.CrossProduct(viewDirection, new Vector3D(1, 0, 0));
+        }
+    }
+    right.Normalize();
+
+    up = Vector3D.CrossProduct(right, viewDirection);
+    up.Normalize();
+
+    var yaw = new Quaternion(up, -delta.X * RotationSensitivity);
+    var pitch = new Quaternion(right, delta.Y * RotationSensitivity);
+
+    var transform = Matrix3D.Identity;
+    transform.Rotate(yaw);
+    transform.Rotate(pitch);
+
+    var newOffset = transform.Transform(offset);
+    var newUp = transform.Transform(up);
+    if (newUp.LengthSquared <= double.Epsilon)
+    {
+        newUp = up;
+    }
+    newUp.Normalize();
+
+    camera.Position = _rotationTarget + newOffset;
+    camera.LookDirection = _rotationTarget - camera.Position;
+    camera.UpDirection = newUp;
+}
+```
+
+这部分就是后来为解决“朝前/朝后时无法继续左右转”而留下来的最终版本。
+
+---
+
+### 0.10 `LMIProfileServiceMock`：按固定频率输出实时帧
+
+文件：`LMIProfileCloudMock\Services\LMIProfileServiceMock.cs`
+
+```csharp
+public LMIProfileServiceMock(IProfileShape? shape = null, int intervalMs = 10, double speed = 0.02)
+{
+    _shape = shape ?? new ConeShape();
+    _intervalMs = Math.Max(1, intervalMs);
+    _speed = speed;
+    _start = DateTime.UtcNow;
+    _timer = new Timer(Tick, null, 0, _intervalMs);
+}
+
+private void Tick(object? state)
+{
+    // 防止重入
+    if (Interlocked.Exchange(ref _isRunning, 1) == 1) return;
+    try
+    {
+        var elapsed = (DateTime.UtcNow - _start).TotalSeconds;
+        var yPosition = _speed * elapsed;
+
+        var sampled = _shape.Sample(yPosition, xSamples: 144, zSamples: 32);
+        var list = sampled.ToList();
+
+        OnProfileCloudDataReceived?.Invoke(this, list);
+    }
+    catch
+    {
+        // 忽略生成异常，继续工作
+    }
+    finally
+    {
+        Interlocked.Exchange(ref _isRunning, 0);
+    }
+}
+```
+
+这里决定了：
+
+1. 采集是**定时推进**
+2. 每次输出的是**一整帧轮廓点**
+3. 默认 shape 已是 `ConeShape`
+
+---
+
+### 0.11 `ConeShape`：锥形模拟的核心内容
+
+文件：`LMIProfileCloudMock\Shapes\ConeShape.cs`
+
+```csharp
+public IEnumerable<ProfileCloudPoint> Sample(double yPosition, int xSamples = 128, int zSamples = 32)
+{
+    var circumferenceSamples = Math.Max(xSamples, SensorCount * 16);
+    var phase = NormalizePhase(yPosition);
+    var radius = BaseRadius + (TipRadius - BaseRadius) * phase;
+
+    for (int sensorIndex = 0; sensorIndex < SensorCount; sensorIndex++)
+    {
+        var sensorBaseAngle = sensorIndex * (Math.PI * 2.0 / SensorCount);
+        var start = sensorIndex * circumferenceSamples / SensorCount;
+        var end = (sensorIndex + 1) * circumferenceSamples / SensorCount;
+
+        for (int sampleIndex = start; sampleIndex < end; sampleIndex++)
+        {
+            var t = (double)sampleIndex / circumferenceSamples;
+            var angle = t * Math.PI * 2.0;
+
+            yield return new ProfileCloudPoint
+            {
+                X = CenterX + radius * Math.Cos(angle),
+                Y = yPosition,
+                Z = CenterZ + radius * Math.Sin(angle),
+                Intensity = GetSensorIntensity(angle, sensorBaseAngle, phase)
+            };
+        }
+    }
+}
+
+private double NormalizePhase(double yPosition)
+{
+    var phase = yPosition % Height;
+    if (phase < 0)
+    {
+        phase += Height;
+    }
+
+    return phase / Height;
+}
+```
+
+这两段是“为什么现在看到的是锥形而不是圆柱”的直接原因：
+
+```csharp
+var phase = NormalizePhase(yPosition);
+var radius = BaseRadius + (TipRadius - BaseRadius) * phase;
+```
+
+也就是半径会沿 `Y` 轴从 `BaseRadius` 逐步插值到 `TipRadius`。
+
+---
+
 ---
 
 ## 1. 初始目标
